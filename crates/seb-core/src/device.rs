@@ -308,6 +308,17 @@ impl DeviceLink {
         self.send(&data, "心跳").await
     }
 
+    pub async fn send_notify_helmet(&self, event_type_byte: u8, event_label: &str, helmet_wear_status: Option<u8>) -> Result<(), String> {
+        let data = frame::notify_helmet(
+            &self.current_device_no(),
+            unix_now(),
+            event_type_byte,
+            event_label,
+            helmet_wear_status,
+        );
+        self.send(&data, format!("头盔事件[{event_label}]")).await
+    }
+
     /// 手动应答：msg_id 省略时用最近一次收到的下发指令。
     pub async fn send_reply(&self, msg_id: Option<String>, success: bool) -> Result<(), String> {
         let msg_id = match msg_id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {

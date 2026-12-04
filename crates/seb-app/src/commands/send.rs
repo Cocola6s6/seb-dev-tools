@@ -101,3 +101,4 @@ pub async fn send_preset(state: State<'_, AppState>, preset: String) -> Result<S
         other => Err(format!("未知的一键场景: {other}")),
     }
 }
+

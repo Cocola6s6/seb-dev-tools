@@ -450,6 +450,28 @@ pub fn ClientPage() -> View {
         }
     };
 
+    // (按钮标签, EventTypeEnum.index, event_label, helmet_wear_status)
+    const HELMET_EVENTS: &[(&str, u8, &str, Option<u8>)] = &[
+        ("佩戴头盔", 0x30, "头盔佩戴", Some(1)),
+        ("取下头盔", 0x31, "头盔取下", Some(0)),
+        ("归还头盔", 0x23, "头盔归还", None),
+        ("头盔离线", 0x46, "头盔离线", None),
+        ("头盔恢复", 0x47, "头盔离线恢复", None),
+    ];
+
+    let send_helmet =move |event_type_byte: u8, event_label: &'static str, wear: Option<u8>| {
+        let no = ctx.client.selected.get_clone();
+        if no.is_empty() {
+            ctx.log_client("【警告】请先选择设备", LogLevel::Warn);
+            return;
+        }
+        run_client_named(
+            ctx,
+            event_label,
+            api::client_send_helmet_event(no, event_type_byte, event_label.to_string(), wear),
+        );
+    };
+
     let resolve_device_input = {
         let ctx = ctx.clone();
         let resolving = resolving.clone();
@@ -884,6 +906,18 @@ pub fn ClientPage() -> View {
                             div(class="card-actions") {
                                 button(class="primary", on:click=send_alarm) { (alarm_btn_text.get_clone()) }
                                 button(on:click=send_ping) { (ping_btn_text.get_clone()) }
+                            }
+                        }
+
+                        div(class="section") {
+                            div(class="section-title") { "模拟头盔事件" }
+                            div(class="row", style="flex-wrap:wrap;gap:8px") {
+                                Indexed(
+                                    list=HELMET_EVENTS.to_vec(),
+                                    view=move |(label, event_type_byte, event_label, wear): (&'static str, u8, &'static str, Option<u8>)| view! {
+                                        button(on:click=move |_| send_helmet(event_type_byte, event_label, wear)) { (label) }
+                                    }
+                                )
                             }
                         }
 

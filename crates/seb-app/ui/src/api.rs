@@ -530,6 +530,27 @@ pub async fn client_send_alarm(device_no: String, alarm_type: u8, label: String)
     .await
 }
 
+pub async fn client_send_helmet_event(
+    device_no: String,
+    event_type_byte: u8,
+    event_label: String,
+    helmet_wear_status: Option<u8>,
+) -> Result<(), String> {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct A {
+        device_no: String,
+        event_type_byte: u8,
+        event_label: String,
+        helmet_wear_status: Option<u8>,
+    }
+    invoke_void(
+        "client_send_helmet_event",
+        A { device_no, event_type_byte, event_label, helmet_wear_status },
+    )
+    .await
+}
+
 pub async fn client_send_reply(device_no: String, success: bool) -> Result<(), String> {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]

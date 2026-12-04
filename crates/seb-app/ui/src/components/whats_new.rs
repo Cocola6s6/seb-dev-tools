@@ -48,7 +48,7 @@ pub fn WhatsNewNotice() -> View {
                         div(class="whats-new-item") {
                             span(class="whats-new-bullet") {}
                             div(class="whats-new-text") {
-                                "修复环境切换问题"
+                                "增加智能头盔检测功能"
                             }
                         }
                     }

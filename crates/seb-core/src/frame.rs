@@ -24,6 +24,9 @@ pub mod cmd {
     /// 语音播报，和 CONTROL 一样带 34 字节 msgId
     pub const VOICE: u8 = 0x0C;
     pub const VOICE_REPLY: u8 = 0x8C;
+    /// 中控主动上报（头盔事件等）
+    pub const NOTIFY: u8 = 0x0E;
+    pub const NOTIFY_REPLY: u8 = 0x8E;
     pub const CONTROL: u8 = 0x2C;
     pub const REPLY: u8 = 0xAC;
     pub const CONTROL_EXPAND_REPLY2: u8 = 0xBC;
@@ -926,49 +929,96 @@ fn parse_u16_list(raw: &str) -> Vec<u16> {
 }
 
 pub fn alarm(device_no: &str, alarm_type: u8, unix_time: u32) -> Frame {
+    // fault1/2/3/8 是综合样例值，仅用于通用告警测试
+    alarm_inner(device_no, alarm_type, unix_time, "固定样例值", &[
+        0b1110_1001, 0b0010_0100, 0b0001_0010, 0, 0, 0, 0, 0, 0b0011_1001,
+    ])
+}
+
+fn alarm_inner(device_no: &str, alarm_type: u8, unix_time: u32, fault_label: &str, fault_bytes: &[u8; 9]) -> Frame {
     let type_text = crate::ALARM_TYPES
         .iter()
         .find(|(_, v)| *v == alarm_type)
         .map(|(name, _)| format!("{name}(0x{alarm_type:02x})"))
         .unwrap_or_else(|| format!("0x{alarm_type:02x}"));
     let mut b = FrameBuilder::new(TBIT_HEADER_LEN);
-    b.put(
-        "deviceSerialNo",
-        "设备序列号",
-        device_no,
-        &bcd_encode(device_no, 9),
-    );
-    b.put(
-        "deviceTime",
-        "设备时间戳",
-        time_text(unix_time),
-        &unix_time.to_be_bytes(),
-    );
+    b.put("deviceSerialNo", "设备序列号", device_no, &bcd_encode(device_no, 9));
+    b.put("deviceTime", "设备时间戳", time_text(unix_time), &unix_time.to_be_bytes());
     b.put("alarmType", "告警类型", type_text, &[alarm_type]);
     b.put("controlCode", "控制码", "42", &[42]);
-    b.put(
-        "faults",
-        "故障位",
-        "固定样例值",
-        &[
-            0b1110_1001,
-            0b0010_0100,
-            0b0001_0010,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0b0011_1001,
-        ],
-    );
-    b.put(
-        "acceleration",
-        "加速度",
-        "100",
-        &100u16.to_be_bytes(),
-    );
+    b.put("faults", "故障位", fault_label, fault_bytes.as_slice());
+    b.put("acceleration", "加速度", "100", &100u16.to_be_bytes());
     seal(b, cmd::ALARM)
+}
+
+/// 中控主动上报（0x0E）：模拟头盔事件上报
+///
+/// `event_type_byte` 是 EventTypeEnum 的 index，如 0x30=佩戴、0x31=取下、0x46=离线。
+/// `helmet_wear_status` 有值时附带 TLV10 智能头盔识别结果（0=未佩戴，1=已佩戴）。
+pub fn notify_helmet(device_no: &str, unix_time: u32, event_type_byte: u8, event_label: &str, helmet_wear_status: Option<u8>) -> Frame {
+    let p = crate::config::load().settings.client.payload;
+    // 使用固定占位坐标（0,0 经 gcj02→wgs84 变换后仍近 0,0）
+    let (lng, lat) = (0.0f64, 0.0f64);
+    let signal = signal_status(p.gps_status, p.satellites, p.backup_battery, p.gsm_signal);
+    let mut b = FrameBuilder::new(TBIT_HEADER_LEN);
+    b.put("deviceSerialNo", "设备序列号", device_no, &bcd_encode(device_no, 9));
+    b.put("deviceTime", "设备时间戳", time_text(unix_time), &unix_time.to_be_bytes());
+    b.put("eventType", "事件类型", format!("{event_label}(0x{event_type_byte:02X})"), &[event_type_byte]);
+    b.put("latitude", "纬度", format!("{lat:.6}"), &coord_raw(lat).to_be_bytes());
+    b.put("longitude", "经度", format!("{lng:.6}"), &coord_raw(lng).to_be_bytes());
+    b.put("altitude", "海拔", format!("{} m", p.altitude), &p.altitude.to_be_bytes());
+    b.put("direction", "方向角", "0°", &[0u8]);
+    b.put("gpsSpeed", "GPS 速度", "0 km/h", &[0u8]);
+    b.put("signalStatus", "信号状态", signal_status_text(signal), &signal.to_be_bytes());
+    b.put("mcc", "移动国家码", opt_u16(p.mcc, ""), &p.mcc.to_be_bytes());
+    b.put("mnc", "移动网络码", opt_u16(p.mnc, ""), &p.mnc.to_be_bytes());
+    b.put("lac", "位置区码", opt_u16(p.lac, ""), &p.lac.to_be_bytes());
+    b.put("cellid", "基站编号", opt_u16(p.cell_id, ""), &p.cell_id.to_be_bytes());
+    b.put("relativeSoc", "相对 SOC", "80 %", &[80u8]);
+    b.put("availableRemainCapacity", "可用剩余容量", opt_u16(p.available_capacity, " mAh"), &p.available_capacity.to_be_bytes());
+    b.put("soh", "电池健康度", opt_u8(p.soh, " %"), &[p.soh]);
+    b.put("cycle", "充电循环次数", opt_u16(p.charge_cycles, " 次"), &p.charge_cycles.to_be_bytes());
+    b.put("cycleCurrent", "骑行电流", opt_u8(p.ride_current, " A"), &[p.ride_current]);
+    b.put("controlTemp", "控制器温度", opt_u8(p.controller_temperature, " ℃"), &[p.controller_temperature]);
+    b.put("voltage", "电瓶电压", format!("{:.1} V", p.voltage as f64 / 10.0), &p.voltage.to_be_bytes());
+    b.put("totalMiles", "总里程", format!("{} m", p.total_mileage), &p.total_mileage.to_be_bytes());
+    b.put("singleMiles", "单次里程", format!("{} m", p.trip_mileage), &p.trip_mileage.to_be_bytes());
+    b.put("speed", "车速", "0 km/h", &0u16.to_be_bytes());
+    // vehicleStatus: 借车状态(D0=0借车) + ACC供电(D3=1) = 0b0000_0000_0000_1000 = 0x0008
+    b.put("vehicleStatus", "车辆状态", "借车/供电", &0x0008u16.to_be_bytes());
+
+    match helmet_wear_status {
+        Some(wear) => {
+            // TLV count = 1，附带智能头盔识别结果（tag=10，length=28）
+            b.raw(&[1]);
+            let helmet_bytes = smart_helmet_tlv_value(wear);
+            let wear_text = if wear == 1 { "已佩戴" } else { "未佩戴" };
+            b.put(
+                "helmetRecognitionResult",
+                "智能头盔识别结果",
+                format!("头盔{wear_text}"),
+                &tlv(tlv_tag::SMART_HELMET, &helmet_bytes),
+            );
+        }
+        None => {
+            b.raw(&[0]); // TLV count = 0
+        }
+    }
+    seal(b, cmd::NOTIFY)
+}
+
+/// 构造智能头盔识别结果 TLV value（28 字节）
+fn smart_helmet_tlv_value(helmet_wear_status: u8) -> Vec<u8> {
+    // 佩戴时：lockStatus=1(解锁), induction=0(已取出/在位), tongueStatus=1(解锁), wear=wear, return=0
+    // serializeHelmetStatus: (1^1=0)|(0<<1)|(1^1=0)<<2|(wear<<5)|(0<<6) = wear<<5
+    let status = (helmet_wear_status & 1) << 5;
+    let mut v = Vec::with_capacity(28);
+    v.push(status);
+    v.extend_from_slice(&[0u8; 16]); // 4 个保留 u32
+    v.extend_from_slice(&[0u8; 3]);  // 故障位 fault1/2/3
+    v.extend_from_slice(&370u16.to_be_bytes()); // 电压 3.70V
+    v.extend_from_slice(b"HELMT\0"); // tkId 6 bytes
+    v
 }
 
 /// 预还车应答：网关据这 6 个 TLV 判定头盔 / 尾箱 / 停车姿态

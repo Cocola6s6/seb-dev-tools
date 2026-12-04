@@ -116,6 +116,7 @@ pub fn ecu_query<S: AsRef<str>>(device_no: &str, keys: &[S]) -> Value {
     )
 }
 
+
 pub fn ecu_set<K: AsRef<str>, V: AsRef<str>>(device_no: &str, entries: &[(K, V)]) -> Value {
     let ts = now_millis();
     let mut map = serde_json::Map::new();

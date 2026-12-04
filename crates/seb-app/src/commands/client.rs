@@ -239,6 +239,22 @@ pub async fn client_send_ping(state: State<'_, AppState>, device_no: String) -> 
 }
 
 #[tauri::command]
+pub async fn client_send_helmet_event(
+    state: State<'_, AppState>,
+    device_no: String,
+    event_type_byte: u8,
+    event_label: String,
+    helmet_wear_status: Option<u8>,
+) -> Result<(), String> {
+    let device_no = seb_core::normalize_ecu_no(&device_no);
+    state
+        .devices
+        .get(&device_no)?
+        .send_notify_helmet(event_type_byte, &event_label, helmet_wear_status)
+        .await
+}
+
+#[tauri::command]
 pub async fn client_send_reply(
     state: State<'_, AppState>,
     device_no: String,

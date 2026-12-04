@@ -12,6 +12,19 @@ const QUICK_ACTIONS: &[(&str, u16)] = &[
     ("开电池仓", 0x0F),
 ];
 
+// 头盔策略 (label, open_helmet_lock, helmet_taken, helmet_worn)
+const HELMET_PRESETS: &[(&str, bool, bool, bool)] = &[
+    ("无",       false, false, false),
+    ("传统取头盔", true,  true,  false),
+    ("智能佩戴",  true,  true,  true),
+];
+
+// 尾箱策略 (label, open_trunk_lock, trunk_lock_close)
+const TRUNK_PRESETS: &[(&str, bool, bool)] = &[
+    ("无",   false, false),
+    ("检测", true,  true),
+];
+
 #[component]
 pub fn ControlPage() -> View {
     let ctx = use_context::<AppCtx>();
@@ -33,6 +46,19 @@ pub fn ControlPage() -> View {
             }
         }
     });
+
+    let apply_helmet_preset = move |idx: usize| {
+        let (_, ohl, ht, hw) = HELMET_PRESETS[idx];
+        open_helmet_lock.set(ohl);
+        helmet_taken.set(ht);
+        helmet_worn.set(hw);
+    };
+
+    let apply_trunk_preset = move |idx: usize| {
+        let (_, otl, tlc) = TRUNK_PRESETS[idx];
+        open_trunk_lock.set(otl);
+        trunk_lock_close.set(tlc);
+    };
 
     let borrow = move |_| {
         let options = BorrowOptions {
@@ -76,7 +102,25 @@ pub fn ControlPage() -> View {
 
             div(class="section") {
                 div(class="section-title") { "借车参数（安全骑行条件）" }
-                div(class="row checks") {
+                div(class="row", style="align-items:center;gap:12px") {
+                    span(style="color:var(--text-secondary);font-size:12px;white-space:nowrap") { "头盔策略" }
+                    Indexed(
+                        list=HELMET_PRESETS.iter().enumerate().map(|(i, (label, ..))| (i, *label)).collect::<Vec<_>>(),
+                        view=move |(idx, label): (usize, &'static str)| view! {
+                            button(on:click=move |_| apply_helmet_preset(idx)) { (label) }
+                        }
+                    )
+                }
+                div(class="row", style="align-items:center;gap:12px;margin-top:8px") {
+                    span(style="color:var(--text-secondary);font-size:12px;white-space:nowrap") { "尾箱策略" }
+                    Indexed(
+                        list=TRUNK_PRESETS.iter().enumerate().map(|(i, (label, ..))| (i, *label)).collect::<Vec<_>>(),
+                        view=move |(idx, label): (usize, &'static str)| view! {
+                            button(on:click=move |_| apply_trunk_preset(idx)) { (label) }
+                        }
+                    )
+                }
+                div(class="row checks", style="margin-top:12px") {
                     Check(label="开头盔锁", checked=open_helmet_lock)
                     Check(label="开尾箱锁", checked=open_trunk_lock)
                     Check(label="取头盔上电", checked=helmet_taken)

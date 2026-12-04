@@ -74,6 +74,7 @@ pub fn run() {
             client::client_send_bms,
             client::client_send_alarm,
             client::client_send_ping,
+            client::client_send_helmet_event,
             client::client_send_reply,
             client::client_get_bike_nos,
             client::client_load_batteries,
